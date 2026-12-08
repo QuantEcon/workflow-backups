@@ -18,7 +18,8 @@ backup:
     - ".github"                     # Org-level GitHub config
     - "meta"                        # Organization meta/admin
     - "website"                     # Main website
-    - "data"                        # Shared data files
+    - "manual"                      # Operations manual (was QuantEcon.manual)
+    - "data-lectures"               # Shared data files (was data)
     - "templates"                   # Project templates
     
     # Sphinx/Jupyter tools (still in use)
@@ -38,8 +39,8 @@ backup:
     # Grant/admin (may contain important docs)
     - "grant-admin"
     - "grant-fundraising"
-    - "projects-admin"
-  
+    - "admin"                       # was projects-admin
+
   # Repository name patterns (Python regex)
   patterns:
     # Lecture series (42 repos) - PRIMARY CONTENT

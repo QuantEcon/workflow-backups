@@ -32,7 +32,8 @@ backup:
     # ----- Organization Config -----
     - ".github"
     - "meta"
-  
+    - "manual"                      # Operations manual (was QuantEcon.manual; no longer matches "QuantEcon\\..*")
+
   # Repository name patterns (Python regex)
   patterns:
     # Lecture series - PRIMARY CONTENT
