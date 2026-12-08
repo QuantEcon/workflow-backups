@@ -17,6 +17,7 @@ This workflow automatically backs up GitHub repositories to AWS S3 for disaster 
 - **S3 storage**: Secure storage in AWS S3 with upload verification
 - **Skip existing**: Avoid redundant backups with automatic duplicate detection
 - **Backup reporting**: Generate reports on backup status and storage usage
+- **Monthly report PR**: A reviewed monthly report that also keeps the schedules from being disabled
 
 ## Quick Start
 
@@ -199,6 +200,23 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 ```
 
+Each run comments on that month's `Backup Reports - <Month> <Year>` issue and uploads a `backup-summary` artifact for the monthly report.
+
+### 5. Monthly Report
+
+`.github/workflows/monthly-report.yml` runs at 06:00 UTC on the 1st of each month. It writes `reports/<YYYY-MM>.md`, with a data sidecar `reports/<YYYY-MM>.json`, and opens a pull request for review. The report covers:
+
+- every backup run in the month, and any Sunday with no run;
+- totals from the newest run's `backup-summary` artifact;
+- repositories added to or dropped from the backup since the previous report. The lists in `config.yml` match by name, so a renamed repository drops out silently unless the list is updated;
+- monitored repositories with no backup in S3.
+
+**Merge the report PR each month.** GitHub disables scheduled workflows in a public repository after 60 days without activity, and comments on issues don't count. Merging the report adds a commit to `main`, which keeps both workflows running. The PR body gives the date to merge by, and merging it closes the month's `Backup Reports` issue.
+
+This repository is public, so the summary and the report name only public repositories. Private ones appear by numeric ID, which survives renames; `gh api repositories/<ID> --jq .full_name` resolves one for anyone with access.
+
+To report on a particular month, run the workflow by hand with a `month` input (`YYYY-MM`).
+
 ## Local Development
 
 ```bash
@@ -233,6 +251,7 @@ Options:
   --task {backup,report}  Task to run (default: backup)
   --organization ORG  Override organization from config
   --force            Force backup even if today's backup exists
+  --summary-json PATH  Report task: also write the public-safe summary the monthly report reads
   --verbose          Enable debug logging
 ```
 

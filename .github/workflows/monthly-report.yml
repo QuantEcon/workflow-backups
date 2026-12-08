@@ -1,0 +1,136 @@
+name: Monthly Backup Report
+
+# On the 1st of each month, summarise the previous month's backups as
+# reports/<YYYY-MM>.md (with a data sidecar, reports/<YYYY-MM>.json) and open a
+# pull request for review. Same pattern as QuantEcon/reports-activity's
+# monthly-report.yml.
+#
+# WHY A PULL REQUEST: GitHub disables scheduled workflows in a public repository
+# after 60 days without repository activity. The weekly backup's issue comments
+# don't count, and this repo can go months without a commit, so backup.yml was
+# disabled from October to December 2026 (#18). Merging each month's report puts
+# a commit on main and keeps both schedules alive. The PR must be MERGED: an open
+# PR is not a commit on main. Its body gives the date to merge by.
+#
+# DATA, with no AWS or org-wide credential:
+#   - the month's backup.yml runs, from the Actions API;
+#   - the backup-summary artifact uploaded by the newest of those runs that has
+#     one (totals and the monitored repos; private repos by numeric ID only,
+#     because this repository is public);
+#   - the previous reports/<YYYY-MM>.json, to list repos added or dropped;
+#   - the month's "Backup Reports" issue, which merging the PR closes.
+# src/monthly_report.py turns these into the report.
+
+on:
+  schedule:
+    # 06:00 UTC on the 1st, reporting on the previous calendar month.
+    - cron: '0 6 1 * *'
+  workflow_dispatch:
+    inputs:
+      month:
+        description: 'Month to report on as YYYY-MM (default: previous calendar month)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write       # push the report branch
+  pull-requests: write  # open the pull request
+  actions: read         # list backup.yml runs and download their artifacts
+  issues: read          # find the month's Backup Reports issue
+
+concurrency:
+  group: monthly-report
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Work out the month
+        id: period
+        env:
+          INPUT_MONTH: ${{ github.event.inputs.month }}
+        run: |
+          set -euo pipefail
+          if [ -n "$INPUT_MONTH" ]; then
+            if ! echo "$INPUT_MONTH" | grep -Eq '^[0-9]{4}-(0[1-9]|1[0-2])$'; then
+              echo "::error::month must be YYYY-MM (got '$INPUT_MONTH')"
+              exit 1
+            fi
+            MONTH="$INPUT_MONTH"
+          else
+            MONTH="$(date -u -d "$(date -u +%Y-%m-01) -1 day" +%Y-%m)"
+          fi
+          START="${MONTH}-01"
+          END="$(date -u -d "${START} +1 month -1 day" +%Y-%m-%d)"
+          {
+            echo "month=$MONTH"
+            echo "start=$START"
+            echo "end=$END"
+          } >> "$GITHUB_OUTPUT"
+          echo "Reporting on $MONTH ($START to $END)."
+
+      - name: Collect the runs, the summary, the issue and the last commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          START: ${{ steps.period.outputs.start }}
+          END: ${{ steps.period.outputs.end }}
+        run: |
+          set -euo pipefail
+          data="$RUNNER_TEMP/report-data"
+          mkdir -p "$data"
+
+          gh api --paginate \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/backup.yml/runs?created=${START}..${END}&per_page=100" \
+            --jq '.workflow_runs[] | {id, event, status, conclusion, created_at, html_url}' \
+            | jq -s . > "$data/runs.json"
+          echo "Backup runs in the month: $(jq length "$data/runs.json")"
+
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/backup.yml" --jq .state > "$data/workflow-state.txt"
+          default_branch=$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)
+          gh api "repos/$GITHUB_REPOSITORY/commits/$default_branch" --jq .commit.committer.date > "$data/last-commit.txt"
+          gh api "repos/$GITHUB_REPOSITORY/issues?labels=backup-report&state=all&per_page=100" \
+            --jq '[.[] | {number, title, pull_request}]' > "$data/issues.json"
+
+          # The summary from the newest run in the month that uploaded one.
+          : > "$data/summary-run-id.txt"
+          for id in $(jq -r 'sort_by(.created_at) | reverse | .[].id' "$data/runs.json"); do
+            rm -rf "$data/summary"
+            if gh run download "$id" -R "$GITHUB_REPOSITORY" -n backup-summary -D "$data/summary" 2>/dev/null; then
+              echo "$id" > "$data/summary-run-id.txt"
+              echo "Using the backup summary from run $id."
+              break
+            fi
+          done
+
+      - name: Write the report
+        env:
+          MONTH: ${{ steps.period.outputs.month }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 -m src.monthly_report \
+            --month "$MONTH" \
+            --data-dir "$RUNNER_TEMP/report-data" \
+            --reports-dir reports \
+            --pr-body "$RUNNER_TEMP/report-data/pr-body.md" \
+            --run-url "$RUN_URL"
+
+      - name: Open the pull request
+        uses: peter-evans/create-pull-request@v8
+        with:
+          token: ${{ github.token }}
+          add-paths: |
+            reports/${{ steps.period.outputs.month }}.md
+            reports/${{ steps.period.outputs.month }}.json
+          branch: monthly-report/${{ steps.period.outputs.month }}
+          delete-branch: true
+          commit-message: "reports: add the ${{ steps.period.outputs.month }} backup report"
+          title: "Backup report — ${{ steps.period.outputs.month }}"
+          body-path: ${{ runner.temp }}/report-data/pr-body.md
+          labels: backup-report
+          reviewers: mmcky
+          assignees: mmcky
