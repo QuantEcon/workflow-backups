@@ -281,7 +281,9 @@ class TestMain:
         body = (tmp_path / "pr-body.md").read_text()
         assert "**Merge this now.**" in body
 
-    def test_all_clear(self, tmp_path):
+    @staticmethod
+    def _write_all_clear(tmp_path, extra_runs=()):
+        """A month with every Sunday run, every repo backed up, and no earlier report."""
         _write_data(tmp_path / "data")
         report_data = _report()
         report_data["monitored"][2]["has_backup"] = True
@@ -290,13 +292,29 @@ class TestMain:
         runs = [_run(100, "2026-12-06T02:41:00Z")] + json.loads(
             (tmp_path / "data" / "runs.json").read_text()
         )
-        (tmp_path / "data" / "runs.json").write_text(json.dumps(runs))
+        (tmp_path / "data" / "runs.json").write_text(json.dumps(runs + list(extra_runs)))
+
+    def test_all_clear(self, tmp_path):
+        self._write_all_clear(tmp_path)
 
         assert _run_main(tmp_path, "--today", "2027-01-01") == 0
         assert (
             "**Status: ✅ no problems found**" in (tmp_path / "reports" / "2026-12.md").read_text()
         )
         assert "✅ no problems found" in (tmp_path / "pr-body.md").read_text()
+
+    def test_unfinished_run_is_a_problem(self, tmp_path):
+        """A run still going (or stuck in the queue) must not read as all clear."""
+        stuck = _run(104, "2026-12-30T09:00:00Z", conclusion=None, status="queued")
+        self._write_all_clear(tmp_path, extra_runs=[stuck])
+
+        assert _run_main(tmp_path, "--today", "2027-01-01") == 0
+        report = (tmp_path / "reports" / "2026-12.md").read_text()
+        body = (tmp_path / "pr-body.md").read_text()
+        assert "Status: ⚠️ 1 problem(s)" in report
+        assert "1 backup run(s) had not finished when this report was written" in report
+        assert "actions/runs/104" in body
+        assert "no problems found" not in body
 
     def test_future_month_is_refused(self, tmp_path):
         _write_data(tmp_path / "data")

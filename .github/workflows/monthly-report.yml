@@ -93,8 +93,9 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/workflows/backup.yml" --jq .state > "$data/workflow-state.txt"
           default_branch=$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)
           gh api "repos/$GITHUB_REPOSITORY/commits/$default_branch" --jq .commit.committer.date > "$data/last-commit.txt"
-          gh api "repos/$GITHUB_REPOSITORY/issues?labels=backup-report&state=all&per_page=100" \
-            --jq '[.[] | {number, title, pull_request}]' > "$data/issues.json"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/issues?labels=backup-report&state=all&per_page=100" \
+            --jq '.[] | {number, title, pull_request}' \
+            | jq -s . > "$data/issues.json"
 
           # The summary from the newest run in the month that uploaded one.
           : > "$data/summary-run-id.txt"

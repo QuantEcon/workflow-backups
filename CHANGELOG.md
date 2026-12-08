@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Monthly report PR** (#18): `monthly-report.yml` writes `reports/<YYYY-MM>.md` and `.json` on the 1st of each month and opens a pull request. Merging it puts a commit on `main`, so GitHub no longer disables the scheduled workflows after 60 days without activity, as happened to `backup.yml` from October to December 2026.
-- The report lists missed and failed runs, totals, repositories added to or dropped from the backup since the previous report (by ID, so renames are told apart), and monitored repositories with no backup.
+- The report lists missed, failed and unfinished runs, totals, repositories added to or dropped from the backup since the previous report (by ID, so renames are told apart), and monitored repositories with no backup.
 - `--summary-json PATH` for the report task, and a `backup-summary` artifact from each weekly run. Private repositories appear by ID only, because this repository is public.
 - `BackupManager.get_backup_report()` returns `monitored`: every matched repository with its ID, visibility and latest backup.
 

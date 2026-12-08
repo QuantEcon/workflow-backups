@@ -282,6 +282,12 @@ def find_problems(ctx: dict[str, Any]) -> list[str]:
     if runs["failed"]:
         links = ", ".join(_run_link(r) for r in runs["failed"])
         problems.append(f"{len(runs['failed'])} backup run(s) did not succeed: {links}.")
+    if runs["unfinished"]:
+        links = ", ".join(_run_link(r) for r in runs["unfinished"])
+        problems.append(
+            f"{len(runs['unfinished'])} backup run(s) had not finished when this report "
+            f"was written: {links}."
+        )
     summary = ctx["summary"]
     if summary is None:
         problems.append(
