@@ -1,14 +1,17 @@
 """Main entry point for the workflow-backups tool."""
 
 import argparse
+import json
 import logging
 import os
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import yaml
 
 from src.backup import BackupManager, RepoMatcher, S3Handler
+from src.monthly_report import build_summary
 
 # Configure logging
 logging.basicConfig(
@@ -206,6 +209,12 @@ def run_report(config: dict, args: argparse.Namespace) -> int:
         logger.info(f"Total backup size: {report['total_backup_size'] / (1024**3):.2f} GB")
         logger.info("=" * 60)
 
+        summary_path = getattr(args, "summary_json", None)
+        if summary_path:
+            summary = build_summary(report, datetime.now(timezone.utc))
+            Path(summary_path).write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+            logger.info(f"Wrote backup summary to {summary_path}")
+
         return 0
 
     except Exception as e:
@@ -247,6 +256,12 @@ def main() -> int:
         "--verbose",
         action="store_true",
         help="Enable verbose logging",
+    )
+    parser.add_argument(
+        "--summary-json",
+        type=Path,
+        help="Report task: also write a public-safe JSON summary here "
+        "(read by the monthly report; private repos appear by ID only)",
     )
 
     args = parser.parse_args()

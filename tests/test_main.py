@@ -1,6 +1,7 @@
 """Unit tests for main module."""
 
 import argparse
+import json
 from unittest.mock import Mock, patch
 
 import pytest
@@ -198,6 +199,50 @@ class TestRunReport:
         result = run_report(sample_config, args)
 
         assert result == 0
+
+    @patch.dict("os.environ", {"GITHUB_TOKEN": "test-token"})
+    @patch("src.main.BackupManager")
+    @patch("src.main.S3Handler")
+    @patch("src.main.RepoMatcher")
+    def test_report_writes_public_safe_summary(
+        self, mock_matcher, mock_s3, mock_manager, sample_config, tmp_path
+    ):
+        """--summary-json writes the summary, naming no private repo."""
+        mock_manager_instance = Mock()
+        mock_manager_instance.get_backup_report.return_value = {
+            "organization": "quantecon",
+            "total_repos": 2,
+            "repos_with_backups": 1,
+            "total_backup_size": 100,
+            "repositories": {},
+            "monitored": [
+                {
+                    "id": 1,
+                    "name": "lecture-python",
+                    "private": False,
+                    "has_backup": True,
+                    "latest_backup": None,
+                },
+                {
+                    "id": 2,
+                    "name": "hidden-repo",
+                    "private": True,
+                    "has_backup": False,
+                    "latest_backup": None,
+                },
+            ],
+        }
+        mock_manager.return_value = mock_manager_instance
+        summary_path = tmp_path / "backup-summary.json"
+
+        args = argparse.Namespace(organization=None, summary_json=summary_path)
+
+        assert run_report(sample_config, args) == 0
+        text = summary_path.read_text()
+        assert "hidden-repo" not in text
+        summary = json.loads(text)
+        assert summary["total_repos"] == 2
+        assert [r["name"] for r in summary["repos"]] == ["lecture-python", None]
 
 
 class TestMain:

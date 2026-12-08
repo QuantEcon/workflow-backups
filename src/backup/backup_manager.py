@@ -285,10 +285,24 @@ class BackupManager:
             "repos_with_backups": 0,
             "total_backup_size": 0,
             "repositories": {},
+            # Every monitored repo, with or without a backup. IDs survive renames,
+            # so the monthly report can tell a rename from a repo dropping out.
+            "monitored": [],
         }
 
         for repo in repos:
             backups = self.s3_handler.list_backups(repo.name)
+            report["monitored"].append(
+                {
+                    "id": repo.id,
+                    "name": repo.name,
+                    "private": repo.private,
+                    "has_backup": bool(backups),
+                    "latest_backup": (
+                        max(b["last_modified"] for b in backups) if backups else None
+                    ),
+                }
+            )
             if backups:
                 report["repos_with_backups"] += 1
                 total_size = sum(b["size"] for b in backups)

@@ -211,3 +211,54 @@ class TestGetBackupReport:
         assert report["repos_with_backups"] == 0
         assert report["total_backup_size"] == 0
         assert report["repositories"] == {}
+        assert [r["has_backup"] for r in report["monitored"]] == [False, False, False]
+
+    @patch("src.backup.backup_manager.Github")
+    def test_report_lists_every_monitored_repo(
+        self, mock_github, mock_s3_handler, mock_repo_matcher, mock_repos
+    ):
+        """Every matched repo is listed with its ID and visibility, backed up or not."""
+        for i, repo in enumerate(mock_repos):
+            repo.id = 100 + i
+            repo.private = i == 1
+        mock_repo_matcher.filter_repositories.return_value = mock_repos
+        mock_s3_handler.list_backups.side_effect = [
+            [
+                {"key": "a", "size": 10, "last_modified": datetime(2025, 11, 20)},
+                {"key": "b", "size": 10, "last_modified": datetime(2025, 11, 27)},
+            ],
+            [],
+            [],
+        ]
+
+        manager = BackupManager(
+            github_token="test-token",
+            s3_handler=mock_s3_handler,
+            repo_matcher=mock_repo_matcher,
+        )
+
+        report = manager.get_backup_report("quantecon")
+
+        assert report["monitored"] == [
+            {
+                "id": 100,
+                "name": "lecture-python",
+                "private": False,
+                "has_backup": True,
+                "latest_backup": datetime(2025, 11, 27),
+            },
+            {
+                "id": 101,
+                "name": "lecture-julia",
+                "private": True,
+                "has_backup": False,
+                "latest_backup": None,
+            },
+            {
+                "id": 102,
+                "name": "quantecon-notebooks",
+                "private": False,
+                "has_backup": False,
+                "latest_backup": None,
+            },
+        ]
